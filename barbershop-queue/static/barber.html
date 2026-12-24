@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barber Dashboard</title><link rel="stylesheet" href="/style.css"></head><body><main style="max-width:760px">
+<h1>Barber dashboard</h1>
+<div id="login" class="card hide"><h2>Enter PIN</h2><input id="pin" type="password" inputmode="numeric" autocomplete="off"><p class="err" id="lerr"></p><button onclick="login()">Sign in</button></div>
+<div id="dash" class="hide">
+ <div class="stats"><div class="card"><b id="sServed">0</b><span class="mute">served today</span></div><div class="card"><b id="sRev">₦0</b><span class="mute">taken today</span></div><div class="card"><b id="sWait">0</b><span class="mute">in queue</span></div></div>
+ <p class="err" id="err"></p>
+ <div class="card"><h2>In the chair</h2><div id="serving"></div></div>
+ <div class="card"><h2>Payments to confirm</h2><div id="pending"></div></div>
+ <div class="card"><h2>Queue</h2><div id="queued"></div></div>
+ <div class="card"><h2>Missed turns</h2><div id="noshow"></div></div>
+ <div class="card"><h2>Returning soon</h2><p class="mute" style="margin-top:0">Customers whose next-cut reminder is due within 3 days.</p><div id="rem"></div></div>
+</div></main><script src="/app.js"></script><script>
+let timer;
+const hasTok=()=>!!sessionStorage.getItem('barberToken');
+async function login(){try{const r=await api('barber/login',{body:{pin:$('#pin').value}});sessionStorage.setItem('barberToken',r.token);start()}catch(e){$('#lerr').textContent=e.message}}
+function start(){$('#login').classList.add('hide');$('#dash').classList.remove('hide');load();clearInterval(timer);timer=setInterval(load,3000)}
+async function load(){
+  try{const q=await api('barber/queue');$('#err').textContent='';
+    $('#sServed').textContent=q.today.served;$('#sRev').textContent=naira(q.today.revenue);$('#sWait').textContent=q.queued.length;
+    const tbl=(rows,cols,empty)=>rows.length?`<table>${rows.map(r=>`<tr>${cols(r)}</tr>`).join('')}</table>`:`<p class="mute">${empty}</p>`;
+    const who=r=>`<td><b>#${pad(r.index_no||0)}</b> ${esc(r.name)}<br><span class="mute">${esc(r.style)} · ${naira(r.price)}${r.phone?' · '+esc(r.phone):''}</span></td>`;
+    $('#serving').innerHTML=tbl(q.serving,r=>who(r)+`<td style="text-align:right"><button class="ok" onclick="act('done','${r.id}')">Finished ✓</button></td>`,'Nobody yet.');
+    const hasSeat=q.serving.length>0;
+    $('#queued').innerHTML=tbl(q.queued,(r)=>who(r)+`<td style="text-align:right;white-space:nowrap"><button class="sm" ${hasSeat?'disabled':''} onclick="act('start','${r.id}')">Start</button> <button class="ghost sm" onclick="act('skip','${r.id}')">Skip</button></td>`,'Queue is empty.');
+    $('#pending').innerHTML=tbl(q.pending,r=>`<td><b>${esc(r.name)}</b> <span class="pill ${r.status==='pending_confirm'?'warn':''}">${r.status==='pending_confirm'?'says paid':'not paid yet'}</span><br><span class="mute">${esc(r.style)} · ${naira(r.price)} · ref ${esc(r.payment_ref)}</span></td><td style="text-align:right;white-space:nowrap"><button class="ok sm" onclick="act('confirm','${r.id}')">Payment received</button> <button class="ghost sm" onclick="act('reject','${r.id}')">Reject</button></td>`,'Nothing waiting.');
+    $('#noshow').innerHTML=tbl(q.no_show,r=>who(r),'None.');
+    $('#rem').innerHTML=tbl(q.reminders,r=>`<td>${esc(r.name)}${r.phone?' · '+esc(r.phone):''}</td><td>${esc(r.remind_on)}</td>`,'None.');
+  }catch(e){if(e.status===401){sessionStorage.removeItem('barberToken');clearInterval(timer);$('#dash').classList.add('hide');$('#login').classList.remove('hide')}else $('#err').textContent=e.message}
+}
+async function act(a,id){try{await api(`barber/${a}/${id}`,{body:{}});load()}catch(e){$('#err').textContent=e.message}}
+$('#pin').addEventListener('keydown',e=>e.key==='Enter'&&login());
+hasTok()?start():$('#login').classList.remove('hide');
+</script></body></html>
